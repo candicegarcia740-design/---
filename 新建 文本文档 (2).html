@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>百分比转分母挑战</title>
+    <style>
+        :root {
+            --page-bg: #caffbf; /* 页面背景色 */
+            --btn-bg: #9bf6ff;  /* 按键配色 */
+            --card-bg: rgba(255, 255, 255, 0.95);
+            --text-color: #333;
+            --correct: #2ecc71;
+            --wrong: #e74c3c;
+        }
+
+        * { 
+            box-sizing: border-box; 
+            -webkit-tap-highlight-color: transparent;
+            font-family: -apple-system, system-ui, sans-serif;
+        }
+
+        body {
+            background-color: var(--page-bg);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 15px;
+            color: var(--text-color);
+        }
+
+        .container {
+            background: var(--card-bg);
+            width: 100%;
+            max-width: 420px;
+            border-radius: 25px;
+            padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            text-align: center;
+            margin-top: 10px;
+        }
+
+        /* 模式选择界面样式 */
+        .menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 20px 0; }
+        .custom-input-group { margin-top: 15px; display: flex; gap: 10px; justify-content: center; }
+        .custom-input-group input { width: 80px !important; margin-bottom: 0 !important; font-size: 1.1rem !important; padding: 8px !important; }
+
+        /* 答题界面样式 */
+        #timer { font-size: 1.4rem; font-weight: bold; color: #555; }
+        #progress { font-size: 0.9rem; color: #888; margin-bottom: 15px; }
+        .question { font-size: 2.2rem; font-weight: 800; margin: 15px 0; }
+        
+        #answer-display { 
+            height: 30px; color: var(--wrong); font-weight: bold; 
+            font-size: 1.2rem; margin-bottom: 10px; visibility: hidden; 
+        }
+
+        input {
+            width: 100%; font-size: 1.8rem; padding: 12px;
+            border: 3px solid #eee; border-radius: 15px;
+            text-align: center; outline: none; transition: 0.3s; margin-bottom: 15px;
+        }
+        input:focus { border-color: var(--btn-bg); }
+
+        .btn-group { display: flex; gap: 10px; }
+        button {
+            flex: 1; background-color: var(--btn-bg); color: #000;
+            border: none; padding: 16px; font-size: 1.1rem;
+            border-radius: 15px; cursor: pointer; font-weight: bold;
+            box-shadow: 0 4px 0 #7edce5; transition: all 0.1s;
+        }
+        button:active { transform: translateY(3px); box-shadow: 0 1px 0 #7edce5; }
+        
+        .btn-show { background-color: #fff; border: 2px solid var(--btn-bg); box-shadow: 0 4px 0 #eee; }
+
+        /* 结果区域 */
+        #result-area { display: none; width: 100%; max-width: 500px; }
+        table { width: 100%; background: white; border-collapse: collapse; border-radius: 15px; overflow: hidden; margin-top: 15px; }
+        th, td { padding: 12px; border-bottom: 1px solid #f2f2f2; text-align: center; }
+        th { background: #f9f9f9; }
+        .row-correct { color: var(--correct); }
+        .row-wrong { color: var(--wrong); font-weight: bold; }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <!-- 1. 初始设置界面 -->
+    <div id="setup-screen" class="container">
+        <h2>练习设置</h2>
+        <p>请选择练习题量：</p>
+        <div class="menu-grid">
+            <button onclick="preStart(10)">10 题</button>
+            <button onclick="preStart(15)">15 题</button>
+            <button onclick="preStart(30)">30 题</button>
+            <button onclick="preStart(100)">100 题</button>
+        </div>
+        <div class="custom-input-group">
+            <input type="number" id="custom-num" placeholder="5-100">
+            <button style="flex:none; width: 100px;" onclick="startCustom()">自定义</button>
+        </div>
+    </div>
+
+    <!-- 2. 答题界面 -->
+    <div id="game-screen" class="container hidden">
+        <div id="timer">00:00</div>
+        <div id="progress">题目: <span id="cur">1</span> / <span id="total-q">100</span></div>
+        
+        <div class="question">
+            <span id="q-val">--</span>% = 1 / ?
+        </div>
+
+        <div id="answer-display">答案：<span id="hint-val"></span></div>
+
+        <input type="number" id="answer-input" step="0.01" inputmode="decimal" placeholder="输入分母">
+
+        <div class="btn-group">
+            <button class="btn-show" onclick="toggleHint()">显示答案</button>
+            <button onclick="nextStep()">确定</button>
+        </div>
+    </div>
+
+    <!-- 3. 结果界面 -->
+    <div id="result-area">
+        <div class="container" style="margin-top: 0;">
+            <h2>练习完成!</h2>
+            <p id="final-stats"></p>
+            <button onclick="location.reload()">重新设置</button>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>题目</th>
+                    <th>你的答案</th>
+                    <th>正确答案</th>
+                </tr>
+            </thead>
+            <tbody id="report-list"></tbody>
+        </table>
+    </div>
+
+    <script>
+        let questions = [];
+        let currentIndex = 0;
+        let score = 0;
+        let startTime;
+        let timerTicker;
+        let records = [];
+        let totalToPlay = 0;
+
+        // 自定义启动
+        function startCustom() {
+            let val = parseInt(document.getElementById('custom-num').value);
+            if (val >= 5 && val <= 100) preStart(val);
+            else alert("请输入5到100之间的数字");
+        }
+
+        // 初始化题目数据
+        function preStart(num) {
+            totalToPlay = num;
+            for (let i = 1; i <= 100; i++) {
+                questions.push({ p: i, correct: (100 / i).toFixed(2) });
+            }
+            questions.sort(() => Math.random() - 0.5);
+            questions = questions.slice(0, totalToPlay);
+            
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            document.getElementById('total-q').innerText = totalToPlay;
+            
+            startTime = Date.now();
+            ticker();
+            renderQuestion();
+        }
+
+        function ticker() {
+            timerTicker = setInterval(() => {
+                let diff = Math.floor((Date.now() - startTime) / 1000);
+                let m = String(Math.floor(diff / 60)).padStart(2, '0');
+                let s = String(diff % 60).padStart(2, '0');
+                document.getElementById('timer').innerText = `${m}:${s}`;
+            }, 1000);
+        }
+
+        function renderQuestion() {
+            if (currentIndex >= questions.length) {
+                showResult();
+                return;
+            }
+            document.getElementById('answer-display').style.visibility = 'hidden';
+            let q = questions[currentIndex];
+            document.getElementById('q-val').innerText = q.p;
+            document.getElementById('hint-val').innerText = q.correct;
+            document.getElementById('cur').innerText = currentIndex + 1;
+            const input = document.getElementById('answer-input');
+            input.value = '';
+            input.focus();
+        }
+
+        function toggleHint() {
+            document.getElementById('answer-display').style.visibility = 'visible';
+        }
+
+        function nextStep() {
+            const inputEle = document.getElementById('answer-input');
+            const userRaw = inputEle.value.trim();
+            let q = questions[currentIndex];
+            
+            // 如果用户点击确定前使用了“显示答案”，或者没填，也记录结果
+            let userNum = userRaw === "" ? "未填" : parseFloat(userRaw).toFixed(2);
+            let isOk = (userNum === q.correct);
+
+            if (isOk) score++;
+
+            records.push({
+                title: q.p + '%',
+                user: userNum,
+                real: q.correct,
+                status: isOk
+            });
+
+            currentIndex++;
+            renderQuestion();
+        }
+
+        function showResult() {
+            clearInterval(timerTicker);
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('result-area').style.display = 'block';
+
+            document.getElementById('final-stats').innerHTML = 
+                `答对: <b style="color:#2ecc71">${score}</b> / ${totalToPlay}<br>` +
+                `耗时: <b>${document.getElementById('timer').innerText}</b>`;
+
+            let listHtml = '';
+            records.forEach(r => {
+                listHtml += `<tr class="${r.status ? 'row-correct' : 'row-wrong'}">
+                    <td>${r.title}</td>
+                    <td>${r.user}</td>
+                    <td>${r.real}</td>
+                </tr>`;
+            });
+            document.getElementById('report-list').innerHTML = listHtml;
+            window.scrollTo(0,0);
+        }
+
+        // 手机回车键支持
+        document.getElementById('answer-input').onkeyup = function(e) {
+            if (e.keyCode === 13) nextStep();
+        };
+    </script>
+</body>
+</html>
